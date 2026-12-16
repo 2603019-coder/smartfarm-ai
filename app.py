@@ -94,3 +94,188 @@ with st.sidebar:
 
 if crop != "토마토":
     st.info(f"현재 연결된 파일에서 {crop}의 농가 관측자료를 확인하지 못했습니다. 토마토 데이터만 분석할 수 있습니다.")
+
+else:
+    st.divider()
+    st.header("🍅 토마토 농가 데이터 분석")
+
+    with st.spinner("지역별 토마토 데이터를 분석하고 있습니다..."):
+        data = load_tomato_data()
+
+    if data.empty:
+        st.error("토마토 데이터를 불러오지 못했습니다.")
+        st.write("GitHub 저장소에 다음 파일이 있는지 확인해 주세요.")
+        for filename in REGION_FILES.values():
+            st.write(f"- data/{filename}")
+
+    else:
+        st.success(f"총 {len(data):,}개의 토마토 관측 데이터를 불러왔습니다.")
+
+        # 지역 선택
+        regions = ["전체 지역"] + sorted(
+            data["데이터지역"].dropna().unique().tolist()
+        )
+        selected_region = st.selectbox("분석할 지역 선택", regions)
+
+        if selected_region != "전체 지역":
+            view = data[data["데이터지역"] == selected_region].copy()
+        else:
+            view = data.copy()
+
+        st.subheader("📊 데이터 요약")
+
+        c1, c2, c3 = st.columns(3)
+        c1.metric("관측 데이터 수", f"{len(view):,}건")
+        c2.metric(
+            "평균 내부온도",
+            fmt(metric_summary(view, "내부온도")["mean"])
+            if metric_summary(view, "내부온도") else "자료 없음"
+        )
+        c3.metric(
+            "평균 내부습도",
+            fmt(metric_summary(view, "내부습도")["mean"])
+            if metric_summary(view, "내부습도") else "자료 없음"
+        )
+
+        st.divider()
+        st.subheader("🌡️ 온도와 습도 분석")
+
+        col1, col2 = st.columns(2)
+
+        with col1:
+            temp = view["내부온도"].dropna()
+            if not temp.empty:
+                st.metric("최저 내부온도", f"{temp.min():.1f}℃")
+                st.metric("최고 내부온도", f"{temp.max():.1f}℃")
+                st.metric("평균 내부온도", f"{temp.mean():.1f}℃")
+                fig = px.histogram(
+                    view.dropna(subset=["내부온도"]),
+                    x="내부온도",
+                    nbins=20,
+                    title="내부온도 분포"
+                )
+                st.plotly_chart(fig, use_container_width=True)
+            else:
+                st.info("온도 데이터가 없습니다.")
+
+        with col2:
+            humidity = view["내부습도"].dropna()
+            if not humidity.empty:
+                st.metric("최저 내부습도", f"{humidity.min():.1f}%")
+                st.metric("최고 내부습도", f"{humidity.max():.1f}%")
+                st.metric("평균 내부습도", f"{humidity.mean():.1f}%")
+                fig = px.histogram(
+                    view.dropna(subset=["내부습도"]),
+                    x="내부습도",
+                    nbins=20,
+                    title="내부습도 분포"
+                )
+                st.plotly_chart(fig, use_container_width=True)
+            else:
+                st.info("습도 데이터가 없습니다.")
+
+        st.divider()
+        st.subheader("🌱 생육 상태 분석")
+
+        growth_columns = [
+            ("생장길이", "평균 생장길이"),
+            ("줄기직경", "평균 줄기직경"),
+            ("엽수", "평균 엽수"),
+            ("열매수", "평균 열매수"),
+            ("착과군", "평균 착과군"),
+        ]
+
+        cols = st.columns(len(growth_columns))
+        for i, (column, label) in enumerate(growth_columns):
+            summary = metric_summary(view, column)
+            if summary:
+                cols[i].metric(label, fmt(summary["mean"]))
+
+        if not view["열매수"].dropna().empty:
+            fig = px.histogram(
+                view.dropna(subset=["열매수"]),
+                x="열매수",
+                nbins=20,
+                title="농가별 열매수 분포"
+            )
+            st.plotly_chart(fig, use_container_width=True)
+
+        st.divider()
+        st.subheader("🗺️ 지역별 데이터 비교")
+
+        if selected_region == "전체 지역":
+            regional = (
+                data.groupby("데이터지역")
+                .agg(
+                    관측수=("데이터지역", "size"),
+                    평균온도=("내부온도", "mean"),
+                    평균습도=("내부습도", "mean"),
+                    평균열매수=("열매수", "mean")
+                )
+                .reset_index()
+            )
+
+            st.dataframe(regional, use_container_width=True)
+
+            if regional["평균온도"].notna().any():
+                fig = px.bar(
+                    regional,
+                    x="데이터지역",
+                    y="평균온도",
+                    title="지역별 평균 내부온도",
+                    labels={
+                        "데이터지역": "지역",
+                        "평균온도": "평균 내부온도(℃)"
+                    }
+                )
+                st.plotly_chart(fig, use_container_width=True)
+
+            if regional["평균열매수"].notna().any():
+                fig = px.bar(
+                    regional,
+                    x="데이터지역",
+                    y="평균열매수",
+                    title="지역별 평균 열매수"
+                )
+                st.plotly_chart(fig, use_container_width=True)
+
+        st.divider()
+        st.subheader("💧 관수 및 재배환경 추천")
+
+        if view["지습"].notna().any():
+            st.write(
+                "토양 수분(지습) 관측자료가 있습니다. "
+                "아래 분포를 참고해 주세요."
+            )
+            fig = px.histogram(
+                view.dropna(subset=["지습"]),
+                x="지습",
+                nbins=20,
+                title="토양 수분 관측 분포"
+            )
+            st.plotly_chart(fig, use_container_width=True)
+
+        else:
+            st.warning(
+                "토양 수분 데이터가 없어 관수 조건을 분석할 수 없습니다."
+            )
+
+        st.info(
+            "현재 자료에는 실제 수확량과 관수 기록이 확인되지 않습니다. "
+            "따라서 생산량 기준 최적 온도·습도나 물주기 간격을 "
+            "임의로 추천하지 않습니다. 현재 결과는 관측 데이터의 "
+            "통계적 요약입니다."
+        )
+
+        st.divider()
+        st.subheader("📋 원본 데이터 확인")
+        st.dataframe(view.head(500), use_container_width=True)
+
+        csv = view.to_csv(index=False).encode("utf-8-sig")
+        st.download_button(
+            "분석 데이터 CSV 다운로드",
+            data=csv,
+            file_name="tomato_analysis.csv",
+            mime="text/csv"
+        )
+
