@@ -268,14 +268,140 @@ else:
         )
 
         st.divider()
-        st.subheader("📋 원본 데이터 확인")
-        st.dataframe(view.head(500), use_container_width=True)
+        st.header("🤖 AI 재배환경 추천")
 
-        csv = view.to_csv(index=False).encode("utf-8-sig")
-        st.download_button(
-            "분석 데이터 CSV 다운로드",
-            data=csv,
-            file_name="tomato_analysis.csv",
-            mime="text/csv"
+        st.write(
+            "실제 농가 관측 데이터에서 열매수가 많았던 환경을 분석해 "
+            "참고할 수 있는 재배 조건을 제시합니다."
         )
+
+        # 열매수와 온도, 습도가 모두 기록된 자료만 사용
+        recommendation_data = view[
+            ["열매수", "내부온도", "내부습도"]
+        ].dropna()
+
+        if len(recommendation_data) < 20:
+            st.warning(
+                "추천에 필요한 데이터가 부족합니다. "
+                "열매수·온도·습도가 모두 기록된 관측 데이터가 "
+                "최소 20건 이상 필요합니다."
+            )
+        else:
+            # 열매수 상위 25% 관측자료 추출
+            fruit_threshold = recommendation_data["열매수"].quantile(0.75)
+
+            high_fruit = recommendation_data[
+                recommendation_data["열매수"] >= fruit_threshold
+            ]
+
+            if len(high_fruit) < 10:
+                st.warning("열매수가 많은 관측자료가 충분하지 않습니다.")
+            else:
+                # 상위 열매수 그룹의 환경 범위 계산
+                temp_low = high_fruit["내부온도"].quantile(0.25)
+                temp_high = high_fruit["내부온도"].quantile(0.75)
+
+                humidity_low = high_fruit["내부습도"].quantile(0.25)
+                humidity_high = high_fruit["내부습도"].quantile(0.75)
+
+                st.subheader("🍅 토마토 재배환경 추천")
+
+                st.success(
+                    "아래 조건은 선택한 지역의 실제 관측자료 중 "
+                    "열매수가 상대적으로 많았던 상위 25% 자료를 "
+                    "기준으로 계산했습니다."
+                )
+
+                col1, col2 = st.columns(2)
+
+                with col1:
+                    st.metric(
+                        "참고 온도 범위",
+                        f"{temp_low:.1f} ~ {temp_high:.1f} ℃"
+                    )
+
+                with col2:
+                    st.metric(
+                        "참고 습도 범위",
+                        f"{humidity_low:.1f} ~ {humidity_high:.1f} %"
+                    )
+
+                st.write(
+                    f"- 분석에 사용한 전체 관측자료: "
+                    f"{len(recommendation_data):,}건"
+                )
+                st.write(
+                    f"- 열매수 상위 그룹 관측자료: {len(high_fruit):,}건"
+                )
+                st.write(
+                    f"- 열매수 상위 그룹의 평균 열매수: "
+                    f"{high_fruit['열매수'].mean():.1f}"
+                )
+
+                # 온도와 열매수 관계
+                fig = px.scatter(
+                    recommendation_data,
+                    x="내부온도",
+                    y="열매수",
+                    title="내부온도와 열매수의 관계",
+                    trendline="ols"
+                )
+                st.plotly_chart(fig, use_container_width=True)
+
+                # 습도와 열매수 관계
+                fig = px.scatter(
+                    recommendation_data,
+                    x="내부습도",
+                    y="열매수",
+                    title="내부습도와 열매수의 관계",
+                    trendline="ols"
+                )
+                st.plotly_chart(fig, use_container_width=True)
+
+                st.info(
+                    "주의: 이 범위는 열매수가 많았던 관측자료의 "
+                    "통계적 범위이며, 온도나 습도가 열매수를 "
+                    "증가시킨다는 인과관계 또는 수확량 최적 조건을 "
+                    "증명하는 것은 아닙니다."
+                )
+
+                st.subheader("💧 물주기 조건")
+
+                if view["지습"].notna().sum() >= 20:
+                    soil = view["지습"].dropna()
+                    st.write(
+                        f"관측된 토양 수분(지습)의 중앙값: "
+                        f"{soil.median():.1f}"
+                    )
+                    st.info(
+                        "토양 수분 관측값을 확인할 수 있습니다. "
+                        "다만 관수 시각과 물 공급량 기록이 없어 "
+                        "정확한 물주기 간격은 추천하지 않습니다."
+                    )
+                else:
+                    st.warning(
+                        "토양 수분 관측자료가 부족하여 "
+                        "물주기 조건을 추천할 수 없습니다."
+                    )
+
+        st.divider()
+        st.header("🌿 다른 작물의 재배환경")
+
+        st.write(
+            "현재 연결된 농가 관측 데이터는 토마토입니다. "
+            "다른 작물은 실제 데이터가 연결된 후 분석 결과를 제공합니다."
+        )
+
+        other_crops = ["딸기", "파프리카", "상추", "블루베리"]
+
+        for other_crop in other_crops:
+            st.write(f"• {other_crop}: 분석 데이터 연결 필요")
+
+        st.caption(
+            f"선택한 생육 단계: {stage}. "
+            "현재 토마토 원본 데이터에는 생육 단계별 구분 정보가 "
+            "확인되지 않아 단계별 추천에는 반영되지 않았습니다."
+        )
+
+       
 
